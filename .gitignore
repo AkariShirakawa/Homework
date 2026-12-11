@@ -1,5 +1,6 @@
 **/build/
 **/.vscode/
+**/.cache/
 0_CMake/Task_0/.cache/clangd/index/bounding_box.cpp.C1C4A273D316E1A1.idx
 0_CMake/Task_0/.cache/clangd/index/bounding_box.hpp.27305553F17189F0.idx
 0_CMake/Task_0/.cache/clangd/index/loader.cpp.07E69B46E2D972C6.idx
