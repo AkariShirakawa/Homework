@@ -41,10 +41,10 @@ std::vector<std::vector<cv::Point2i>> Detect(const cv::Mat& bgr)
 ├── include/
 ├── src/
 │   ├── armor_detector.cpp          # 带有绘图、调试信息与 main 的装甲板检测算法实现
-│   └── armor_detector_impl.cpp     # 不带绘图与调试信息的装甲板检测算法实现，应当编译为动态库。          
+│   └── armor_detector_impl.cpp     # 不带绘图与调试信息的装甲板检测算法实现，应当编译为动态库。
 └── build/
 │   ├── armor_detector
-│   └── libarmor_detector_impl.so    
+│   └── libarmor_detector_impl.so
 ```
 
 
