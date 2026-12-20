@@ -22,6 +22,9 @@ struct glovar{
     double adaptmeanweight = 0.4;//...平均值...
 
     int colorThresh = 180;//B/R通道差掩码阈值
+    double colorDiffScale = 0.5; // 颜色差阈值 = scale × 当前帧最大通道差
+    double colorDiffMin = 60.0;  // 颜色差阈值下限
+    double colorDiffMax = 120.0; // 颜色差阈值上限
 
     cv::Mat closekernel = cv::getStructuringElement(cv::MORPH_RECT, cv::Size(3, 3));//核闭运算卷积核
 
@@ -38,12 +41,12 @@ struct glovar{
     //灯条配对
 
     //装甲板鉴定
-    double minLenRat = 0.6;//短灯条/长灯条的长度比限定
+    double minLenRat = 0.3; // 短灯条/长灯条的长度比限定
     double maxLenRat = 1.6;
-    double minDistRat = 1.2;//两灯条中心距/平均灯条长度
+    double minDistRat = 0.7; // 两灯条中心距/平均灯条长度
     double maxDistRat = 4.0;
-    double maxLineAngle = 30.0;//两灯条中心连线与水平线的夹角上限
-    double maxdiffAngle= 30.0;//两灯条角度差，是否平行
+    double maxLineAngle = 60.0; // 两灯条中心连线与水平线的夹角上限
+    double maxdiffAngle = 30.0; // 两灯条角度差，是否平行
 
     //调试
     bool saveDebug = false;
@@ -115,7 +118,8 @@ cv::Mat PreprocessImage(const cv::Mat& img, const glovar &GloVar){//只读引用
     double maxB = 0, maxR = 0;//蓝差异最大值和红差异最大值
     cv::minMaxLoc(bluediff, nullptr, &maxB);//扫描图，找到最大值和最小值，这里nullptr表示不在乎最小值了
     cv::minMaxLoc(reddiff, nullptr, &maxR);
-    colorThresh = std::clamp(0.75 * std::max(maxB, maxR), 120.0, 180.0);
+    colorThresh = std::clamp(GloVar.colorDiffScale * std::max(maxB, maxR),
+                             GloVar.colorDiffMin, GloVar.colorDiffMax);
     //比最强颜色弱不了太多的像素才算目标颜色
 
     cv::threshold(bluediff, blueMask, colorThresh, 255, cv::THRESH_BINARY);
@@ -130,7 +134,7 @@ cv::Mat PreprocessImage(const cv::Mat& img, const glovar &GloVar){//只读引用
     cv::dilate(addMask, colorDilate,cv::getStructuringElement(cv::MORPH_RECT, cv::Size(k, k)));
     //包住过曝的空心区域，同时也会往外膨胀，这会在与白色床的连接处被合取运算，还是有一点杂质
     cv::bitwise_and(imgThresh, colorDilate, imgMask);
-    cv::bitwise_or(imgMask, addMask, imgMask);
+
 
 
     //闭运算，处理缺口
@@ -186,7 +190,7 @@ std::vector<light> Findlights(const cv::Mat&img, const cv::Mat& imgMask, const g
         double minArea = GloVal.minArea;
         double maxArea = GloVal.maxArea;
         minArea = 0.000001 * img.cols * img.rows;
-        maxArea = 0.01 * img.cols * img.rows;
+        maxArea = 0.1 * img.cols * img.rows;
         //自适应最大值 最小值
         double area = length * width;
         if (area < minArea || area > maxArea) continue;
@@ -405,6 +409,7 @@ std::vector<cv::Point2f> ordercorners(const possibleArmor& poss) {
 
 
 //一帧的检测管线
+/*
 DetectResult runDetect(const cv::Mat& img, int colormode, cv::Mat& imgMask) {
     DetectResult tem;
     imgMask = PreprocessImage(img, GloVar);
@@ -419,4 +424,97 @@ DetectResult runDetect(const cv::Mat& img, int colormode, cv::Mat& imgMask) {
 
     tem.temarmor = trueArmor;
     return tem;
+}
+*/
+
+static double armorScore(const possibleArmor& a, const glovar& g) {
+    double lenMin = std::min(a.L1.length, a.L2.length);
+    double lenMax = std::max(a.L1.length, a.L2.length);
+    double lenRat = (lenMax > 1e-6) ? lenMin / lenMax : 0.0;
+
+    double dx = a.L2.center.x - a.L1.center.x;
+    double dy = a.L2.center.y - a.L1.center.y;
+    double lineAngle = std::atan2(std::abs(dy), std::abs(dx)) * 180.0 / g.PI;
+    double diffAngle = std::abs(a.L1.tilt_angle - a.L2.tilt_angle);
+
+    double distScore = 1.0 - std::min(1.0, std::abs(a.distRat - 2.3) / 3.3);
+    double diffScore = 1.0 - std::min(1.0, diffAngle / std::max(1.0, g.maxdiffAngle));
+    double lineScore = 1.0 - std::min(1.0, lineAngle / std::max(1.0, g.maxLineAngle));
+
+    return 0.40 * lenRat + 0.35 * distScore + 0.15 * diffScore + 0.10 * lineScore;
+}
+
+static bool armorOverlap(const possibleArmor& a, const possibleArmor& b) {
+    if (a.L1Index == b.L1Index || a.L1Index == b.L2Index ||
+        a.L2Index == b.L1Index || a.L2Index == b.L2Index) {
+        return true;
+    }
+
+    std::vector<cv::Point2f> qa = ordercorners(a);
+    std::vector<cv::Point2f> qb = ordercorners(b);
+    cv::Rect ra = cv::boundingRect(qa);
+    cv::Rect rb = cv::boundingRect(qb);
+    cv::Rect inter = ra & rb;
+
+    if (inter.area() <= 0) return false;
+    int minArea = std::min(ra.area(), rb.area());
+    return minArea > 0 && inter.area() > 0.3 * minArea;
+}
+
+static DetectResult runDetectWithConfig(const cv::Mat& img, int colormode,
+                                        cv::Mat& imgMask, const glovar& cfg) {
+    DetectResult tem;
+    if (img.empty()) return tem;
+
+    imgMask = PreprocessImage(img, cfg);
+    tem.temlights = Findlights(img, imgMask, cfg);
+    std::vector<possibleArmor> poss = MatchLights(tem.temlights, cfg, colormode);
+
+    std::vector<possibleArmor> candidates;
+    for (int i = 0; i < poss.size(); i++) {
+        if (IsArmor(poss[i].L1, poss[i].L2, cfg)) {
+            candidates.push_back(poss[i]);
+        }
+    }
+
+    std::sort(candidates.begin(), candidates.end(),
+              [&cfg](const possibleArmor& a, const possibleArmor& b) {
+                  return armorScore(a, cfg) > armorScore(b, cfg);
+              });
+
+    std::vector<possibleArmor> trueArmor;
+    for (int i = 0; i < candidates.size(); i++) {
+        bool duplicate = false;
+        for (int j = 0; j < trueArmor.size(); j++) {
+            if (armorOverlap(candidates[i], trueArmor[j])) {
+                duplicate = true;
+                break;
+            }
+        }
+        if (!duplicate) trueArmor.push_back(candidates[i]);
+    }
+
+    tem.temarmor = trueArmor;
+    return tem;
+}
+
+DetectResult runDetect(const cv::Mat& img, int colormode, cv::Mat& imgMask) {
+    DetectResult result = runDetectWithConfig(img, colormode, imgMask, GloVar);
+    if (!result.temarmor.empty()) return result;
+
+    glovar relaxed = GloVar;
+    relaxed.colorDiffScale = 0.35;
+    relaxed.colorDiffMin = 40.0;
+    relaxed.colorDiffMax = 100.0;
+    relaxed.minLenRat = 0.3;
+    relaxed.minDistRat = 0.6;
+
+    cv::Mat relaxedMask;
+    DetectResult retry = runDetectWithConfig(img, colormode, relaxedMask, relaxed);
+    if (!retry.temarmor.empty()) {
+        imgMask = relaxedMask;
+        return retry;
+    }
+
+    return result;
 }
