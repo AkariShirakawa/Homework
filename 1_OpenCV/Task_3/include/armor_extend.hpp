@@ -44,7 +44,7 @@ struct glovar{
     double minLenRat = 0.3; // 短灯条/长灯条的长度比限定
     double maxLenRat = 1.6;
     double minDistRat = 0.7; // 两灯条中心距/平均灯条长度
-    double maxDistRat = 4.0;
+    double maxDistRat = 6.0;
     double maxLineAngle = 60.0; // 两灯条中心连线与水平线的夹角上限
     double maxdiffAngle = 30.0; // 两灯条角度差，是否平行
 
@@ -437,7 +437,9 @@ static double armorScore(const possibleArmor& a, const glovar& g) {
     double lineAngle = std::atan2(std::abs(dy), std::abs(dx)) * 180.0 / g.PI;
     double diffAngle = std::abs(a.L1.tilt_angle - a.L2.tilt_angle);
 
-    double distScore = 1.0 - std::min(1.0, std::abs(a.distRat - 2.3) / 3.3);
+    double smallScore = 1.0 - std::min(1.0, std::abs(a.distRat - 2.4) / 2.0);
+    double largeScore = 1.0 - std::min(1.0, std::abs(a.distRat - 4.2) / 2.0);
+    double distScore = std::max(smallScore, largeScore);
     double diffScore = 1.0 - std::min(1.0, diffAngle / std::max(1.0, g.maxdiffAngle));
     double lineScore = 1.0 - std::min(1.0, lineAngle / std::max(1.0, g.maxLineAngle));
 
