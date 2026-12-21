@@ -22,9 +22,9 @@ struct glovar{
     double adaptmeanweight = 0.4;//...平均值...
 
     int colorThresh = 180;//B/R通道差掩码阈值
-    double colorDiffScale = 0.5; // 颜色差阈值 = scale × 当前帧最大通道差
-    double colorDiffMin = 60.0;  // 颜色差阈值下限
-    double colorDiffMax = 120.0; // 颜色差阈值上限
+    double colorDiffScale = 0.75; // 颜色差阈值 = scale × 当前帧最大通道差
+    double colorDiffMin = 120.0;  // 颜色差阈值下限
+    double colorDiffMax = 180.0;  // 颜色差阈值上限
 
     cv::Mat closekernel = cv::getStructuringElement(cv::MORPH_RECT, cv::Size(3, 3));//核闭运算卷积核
 
@@ -129,8 +129,8 @@ cv::Mat PreprocessImage(const cv::Mat& img, const glovar &GloVar){//只读引用
 
 
     cv::Mat colorDilate;
-    int k = std::max(3, (int(std::round(img.cols * 0.01)) | 1)); // 1440 宽时是 15
-    //算一个自适应的核，img.cols * 0.01就是图像宽度的1%，std::round 四舍五入。！！！| 1这样做确保奇数（按位只能int）！！！！
+    int k = std::max(3, (int(std::round(img.cols * 0.005)) | 1)); // 1440 宽时是 7
+    //算一个自适应的核，img.cols * 0.005就是图像宽度的0.5%，std::round 四舍五入。！！！| 1这样做确保奇数（按位只能int）！！！！
     cv::dilate(addMask, colorDilate,cv::getStructuringElement(cv::MORPH_RECT, cv::Size(k, k)));
     //包住过曝的空心区域，同时也会往外膨胀，这会在与白色床的连接处被合取运算，还是有一点杂质
     cv::bitwise_and(imgThresh, colorDilate, imgMask);
